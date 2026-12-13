@@ -135,13 +135,24 @@ function splash(cx,cy,s){
  for(let i=0;i<42;i++){const a=-Math.PI*(i/42),r=(70+((i*37)%130))*s;x.fillStyle=i%3?'rgba(255,255,255,.9)':'rgba(144,224,239,.95)';x.beginPath();x.arc(cx+Math.cos(a)*r*1.5,cy+Math.sin(a)*r*.55,4+(i%5)*2.4,0,7);x.fill()}
  x.strokeStyle='rgba(255,255,255,.85)';for(let i=0;i<4;i++){x.lineWidth=4-i*.6;x.beginPath();x.ellipse(cx,cy+8,150*s+i*55*s,28*s+i*10*s,0,0,7);x.stroke()}
 }
+function lineToMouth(tx,ty,mx,my){
+ // taut line rod-tip -> fish mouth, dark casing + bright core so it reads over popup/fish
+ const cx=(tx+mx)/2+55,cy=(ty+my)/2+38;
+ x.lineCap='round';
+ x.strokeStyle='rgba(20,10,0,.9)';x.lineWidth=7;x.beginPath();x.moveTo(tx,ty);x.quadraticCurveTo(cx,cy,mx,my);x.stroke();
+ x.strokeStyle='#ffffff';x.lineWidth=3.4;x.beginPath();x.moveTo(tx,ty);x.quadraticCurveTo(cx,cy,mx,my);x.stroke();
+ // hook + lure ring exactly on the mouth
+ x.strokeStyle='#e5e7eb';x.lineWidth=5;x.beginPath();x.arc(mx,my,13,Math.PI*.15,Math.PI*1.55);x.stroke();
+ x.fillStyle='#ef476f';x.beginPath();x.arc(mx,my,7,0,7);x.fill();x.fillStyle='#fff';x.beginPath();x.arc(mx-2,my-2,2.6,0,7);x.fill();
+ sparkle(mx-20,my-24,12,'#ffffff');
+}
 function scene1(){
  bg();hud();
  boat(300,650,1.05);angler(285,470,.92);rod(398,482,835,300,95);
- x.strokeStyle='rgba(255,255,255,.95)';x.lineWidth=3;x.beginPath();x.moveTo(835,300);x.quadraticCurveTo(905,430,880,520);x.stroke();
  splash(850,690,1.25);fish(850,505,1.28,-1,FISH[0][1],FISH[0][2]);
  fish(170,735,.42,1,FISH[2][1],FISH[2][2]);fish(1135,720,.5,-1,FISH[4][1],FISH[4][2]);
  popup('+9,850','LEGENDARY CATCH!',640,330);
+ lineToMouth(835,300,592,514);
  panel(430,118,420,64,'rgba(157,2,8,.94)','#ffd166');txt('42.6 KG  =  3× YOUR BEST!',640,160,30,'#fff','center');
  baitBar();tensionBar();
  txt('SPACE REEL · ←→ STEER · R NEW LAKE',640,728,20,'#fff','center');
@@ -157,10 +168,11 @@ function scene2(){
 function scene3(){
  bg();hud();
  boat(270,665,.95);angler(255,492,.85);rod(360,500,760,285,130);
- x.strokeStyle='#fff';x.lineWidth=3;x.beginPath();x.moveTo(760,285);x.quadraticCurveTo(850,430,815,545);x.stroke();
  splash(830,705,1.45);fish(845,500,1.55,-1,'#7209b7','#10002b');
  panel(455,118,370,72,'rgba(16,0,43,.94)','#c77dff');txt('⚠ LEGEND 3/3 · 88.8 KG',640,164,27,'#e0aaff','center');
- popup('88.8 KG','BOSS FISH!',640,300);tension=91;baitBar();tensionBar();
+ popup('88.8 KG','BOSS FISH!',640,300);
+ lineToMouth(760,285,532,512);
+ tension=91;baitBar();tensionBar();
 }
 function scene4(){
  bg();hud();
