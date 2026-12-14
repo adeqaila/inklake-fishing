@@ -1,254 +1,488 @@
-// INKLAKE FISHING — rebuilt from scratch on the top-1-10 cover grammar.
-// One rule drives everything: bank a catch to ink its lake spot; snap the
-// line and the spot stays blank. The banner states the rule, the PLAN strip
-// prices it, and the fish's NEXT/THEN intent moves the tension that decides
-// BANK vs SNAP. Counts in the footer are the real content tables below.
-const cv=document.getElementById('c'),x=cv.getContext('2d');
-const W=1280,H=873,qs=new URLSearchParams(location.search);
-let scene=Math.min(4,Math.max(1,+qs.get('s')||1)),t=0,msg='';
-let tension=72,coins=0,day=4,inked=8,caught=18;
+'use strict';
+/* INKTIDE ATLAS — Release 60 Species · Paint 5 Layers · Bank +18,370 · 720 Lure Forms
+   Every release paints its depth layer. Bank a full layer to double prices.
+   Snap the line and that layer washes blank: the catch pays 0.
+   All content counts below are generated from real data in this file and
+   asserted at load; the footer and title read the same numbers. */
 
-// Real content tables — footer counts are read straight from these.
-const SPECIES=['GILDED KOI','INK STURGEON','PEARL TROUT','EMBER CATFISH','JADE PIKE','MOON EEL','COPPER PERCH','VELVET TENCH','GLASS MINNOW','AMBER BREAM','SABLE LOACH','CORAL DACE','IVORY RUDD','SLATE BARBEL','HONEY GUDGEON','MIST HERRING','RUBY ROACH','OPAL CHUB','BRONZE IDE','PEWTER VIMBA','SCARLET BLEAK','AZURE ZANDER','GILDED BURBOT','INK LEVIATHAN'];
-const BOSSES=[['GILDED KOI',42.6,200,1330],['EMBER CATFISH',61.4,350,2510],['INK LEVIATHAN',88.8,500,3850]];
-const SPOTS=['REED GATE','PEARL FALLS','OLD PIER','LOTUS BAY','SUNKEN BELL','HERON MARSH','GLASS SHOAL','EMBER COVE','MOON INLET','CEDAR POINT','INK DEEP','LEVIATHAN PIT'];
-const BAITS=['GOLD WORM','INK LURE','PEARL CHARM','EMBER MOTH','JADE GRUB','MOON SHRIMP','COPPER FLY','VELVET ROE','GLASS CRICKET'];
-const DAYS=7;
-const bankOf=b=>Math.round(b[1]*b[2])+b[3]; // kg price + ink-spot bonus, exact
+// ---------- generated content (the counts on screen come from here) ----------
+const LAYERS = ['SKY', 'SURFACE', 'SHALLOWS', 'MID', 'DEEP'];
+const FAMILIES = ['Koi', 'Pike', 'Eel', 'Trout', 'Bream', 'Catfish',
+  'Perch', 'Sturgeon', 'Minnow', 'Gar', 'Loach', 'Moonfish'];
+const EPITHETS = ['Gilded', 'Ember', 'Velvet', 'Storm', 'Pearl'];
+const SPECIES = [];
+FAMILIES.forEach((fam, fi) => EPITHETS.forEach((ep, ei) => {
+  SPECIES.push({
+    name: ep + ' ' + fam,
+    layer: LAYERS[(fi + ei) % LAYERS.length],
+    baseKg: 2 + ((fi * 7 + ei * 3) % 40),
+    price: 40 + ((fi * 31 + ei * 17) % 260),
+  });
+})); // 12 families x 5 epithets = 60 species
 
-const INK='#14213d',CREAM='#fff6e0',GOLD='#ffb703',RED='#d90429',TEAL='#0a9396',DEEP='#073b4c';
-function rr(a,b,w,h,r){x.beginPath();x.roundRect(a,b,w,h,r)}
-function box(a,b,w,h,fill,stroke,lw){rr(a,b,w,h,14);x.fillStyle=fill;x.fill();x.lineWidth=lw||4;x.strokeStyle=stroke||INK;x.stroke()}
-function txt(s,a,b,size,col,align){x.font='900 '+size+'px Georgia,serif';x.textAlign=align||'left';x.lineJoin='round';x.lineWidth=Math.max(1.5,size/13);x.strokeStyle='rgba(10,16,32,.88)';x.strokeText(s,a,b);x.fillStyle=col;x.fillText(s,a,b)}
-function grad(a,b,c,d,stops){const g=x.createLinearGradient(a,b,c,d);stops.forEach(s=>g.addColorStop(s[0],s[1]));return g}
-function star(a,b,r,col){x.save();x.translate(a,b);x.fillStyle=col;x.beginPath();for(let i=0;i<16;i++){const an=i*Math.PI/8,rad=i%2?r*.38:r;x.lineTo(Math.cos(an)*rad,Math.sin(an)*rad)}x.closePath();x.fill();x.restore()}
+const LURE_PATTERNS = ['Inkdrop', 'Lantern', 'Mothwing', 'Bell', 'Reed', 'Prism',
+  'Hookless', 'Drift', 'Emberfly', 'Tidebell', 'Glassminnow', 'Nightjar'];
+const LURE_FORMS = [];
+for (const sp of SPECIES) for (const pat of LURE_PATTERNS)
+  LURE_FORMS.push(pat + ' for ' + sp.name); // 60 x 12 = 720 forms
 
-// Clean painted arena: flat shapes, one palette, big silhouettes.
-function arena(horizon){
-  x.fillStyle=grad(0,100,0,horizon,[[0,'#ffe5b4'],[.6,'#ffb26b'],[1,'#f4845f']]);x.fillRect(0,100,W,horizon-100);
-  x.fillStyle='#fff3b0';x.beginPath();x.arc(1085,205,72,0,7);x.fill();
-  x.fillStyle='rgba(255,209,102,.35)';x.beginPath();x.arc(1085,205,108,0,7);x.fill();
-  const ridge=(base,peak,col)=>{x.fillStyle=col;x.beginPath();x.moveTo(-20,base);
-    [[170,base-peak],[340,base-peak*.42],[540,base-peak*1.05],[730,base-peak*.48],[930,base-peak*.9],[1120,base-peak*.4],[1300,base-peak*.72]].forEach(p=>x.lineTo(p[0],p[1]));
-    x.lineTo(1300,base);x.closePath();x.fill()};
-  ridge(horizon,235,'#5e60ce');ridge(horizon,165,'#118ab2');ridge(horizon,95,DEEP);
-  x.fillStyle='#f8f9fa';[[170,horizon-235],[540,horizon-247],[930,horizon-212]].forEach(p=>{
-    x.beginPath();x.moveTo(p[0]-44,p[1]+48);x.lineTo(p[0],p[1]);x.lineTo(p[0]+44,p[1]+48);x.lineTo(p[0]+14,p[1]+30);x.lineTo(p[0],p[1]+54);x.lineTo(p[0]-16,p[1]+30);x.fill()});
-  for(let i=0;i<30;i++){const px=18+i*44,py=horizon-6-((i*29)%20),s=.75+((i*13)%10)/16;
-    x.fillStyle=i%2?'#064e3b':'#065f46';x.fillRect(px-3*s,py,6*s,22*s);
-    for(let k=0;k<3;k++){const w=(40-k*9)*s,y0=py-k*22*s;x.beginPath();x.moveTo(px-w/2,y0);x.lineTo(px,y0-36*s);x.lineTo(px+w/2,y0);x.fill()}}
-  x.fillStyle=grad(0,horizon,0,612,[[0,'#48cae4'],[.45,'#0096c7'],[1,'#023e8a']]);x.fillRect(0,horizon,W,612-horizon);
-  for(let i=0;i<54;i++){const px=(i*149+t*(i%3+1))%W,py=horizon+18+(i*47)%Math.max(30,580-horizon);
-    x.strokeStyle=i%4?'rgba(255,255,255,.4)':'rgba(255,209,102,.6)';x.lineWidth=3;
-    x.beginPath();x.arc(px,py,15+(i%5)*7,Math.PI*1.08,Math.PI*1.62);x.stroke()}
-}
-function bigFish(cx,cy,s,c1,c2){
-  x.save();x.translate(cx,cy);x.scale(-s,s);x.rotate(-.1);
-  x.fillStyle=c2; // tail + fins first, one painted silhouette
-  x.beginPath();x.moveTo(-150,0);x.quadraticCurveTo(-255,-110,-275,-140);x.quadraticCurveTo(-220,-25,-265,120);x.quadraticCurveTo(-205,60,-150,16);x.fill();
-  x.beginPath();x.moveTo(-40,-80);x.quadraticCurveTo(30,-175,115,-95);x.quadraticCurveTo(25,-72,-40,-80);x.fill();
-  x.beginPath();x.moveTo(15,72);x.quadraticCurveTo(75,160,140,80);x.quadraticCurveTo(65,58,15,72);x.fill();
-  const g=x.createLinearGradient(-170,-110,210,110);g.addColorStop(0,c2);g.addColorStop(.5,c1);g.addColorStop(1,'#fff3b0');
-  x.fillStyle=g;x.beginPath();x.moveTo(-168,0);x.quadraticCurveTo(-70,-122,85,-95);x.quadraticCurveTo(195,-55,208,0);
-  x.quadraticCurveTo(195,60,78,97);x.quadraticCurveTo(-78,122,-168,0);x.fill();
-  x.lineWidth=6;x.strokeStyle=INK;x.stroke();
-  x.lineWidth=3;for(let r=0;r<6;r++)for(let i=0;i<9;i++){const px=-122+i*35+(r%2)*17,py=-64+r*26;
-    x.strokeStyle=r%2?'rgba(255,255,255,.55)':'rgba(90,40,0,.35)';x.beginPath();x.arc(px,py,20,Math.PI*.05,Math.PI*.95);x.stroke()}
-  x.fillStyle='rgba(255,255,255,.32)';[-72,8,86].forEach(px=>{x.beginPath();x.ellipse(px,0,17,84,.16,0,7);x.fill()});
-  x.strokeStyle=INK;x.lineWidth=6;x.beginPath();x.arc(120,0,60,-1.15,1.15);x.stroke();
-  x.fillStyle='#fff';x.beginPath();x.arc(152,-30,25,0,7);x.fill();
-  x.fillStyle=INK;x.beginPath();x.arc(160,-30,12,0,7);x.fill();
-  x.fillStyle='#fff';x.beginPath();x.arc(164,-35,4,0,7);x.fill();
-  x.strokeStyle='#7f1d1d';x.lineWidth=7;x.beginPath();x.arc(198,14,23,.4,2.2);x.stroke();
-  x.strokeStyle=INK;x.lineWidth=4;x.beginPath();
-  x.moveTo(192,30);x.quadraticCurveTo(248,60,288,36);x.moveTo(190,40);x.quadraticCurveTo(238,90,282,84);x.stroke();
-  x.fillStyle=c2;x.beginPath();x.moveTo(66,40);x.quadraticCurveTo(14,122,-58,108);x.quadraticCurveTo(4,56,66,40);x.fill();
-  x.restore();
-}
-function anglerBoat(cx,cy,s){
-  x.save();x.translate(cx,cy);x.scale(s,s);
-  x.fillStyle='#7f4f24';x.beginPath();x.moveTo(-238,58);x.lineTo(242,58);x.lineTo(178,142);x.lineTo(-168,142);x.closePath();x.fill();
-  x.lineWidth=6;x.strokeStyle=INK;x.stroke();
-  for(let i=0;i<4;i++){x.strokeStyle=i%2?'#bc6c25':'#dda15e';x.lineWidth=8;x.beginPath();x.moveTo(-222+i*13,76+i*17);x.lineTo(226-i*15,76+i*17);x.stroke()}
-  box(-212,12,112,46,CREAM,INK,4);txt('INKLAKE',-156,44,23,'#7f4f24','center');
-  x.strokeStyle=INK;x.lineWidth=7;x.beginPath();x.moveTo(196,58);x.lineTo(196,-58);x.stroke();
-  box(172,-92,48,52,GOLD,INK,4);star(196,-66,17,'#fff3b0');
-  x.fillStyle='#bc6c25';x.fillRect(-128,-2,74,60);x.strokeStyle=INK;x.lineWidth=4;x.strokeRect(-128,-2,74,60);
-  x.beginPath();x.moveTo(-128,-2);x.lineTo(-54,58);x.moveTo(-54,-2);x.lineTo(-128,58);x.stroke();
-  // angler: one big painted figure
-  x.fillStyle='#264653';x.fillRect(-38,6,30,72);x.fillRect(12,6,30,72);
-  x.fillStyle=INK;x.fillRect(-50,72,50,18);x.fillRect(8,72,50,18);
-  const g=x.createLinearGradient(0,-150,0,20);g.addColorStop(0,'#e76f51');g.addColorStop(1,'#9d0208');
-  x.fillStyle=g;rr(-62,-148,124,164,28);x.fill();x.lineWidth=5;x.strokeStyle=INK;x.stroke();
-  x.fillStyle='#f4a261';rr(-50,-122,40,46,9);x.fill();rr(12,-122,40,46,9);x.fill();rr(-50,-56,40,42,9);x.fill();rr(12,-56,40,42,9);x.fill();
-  x.fillStyle=GOLD;[-104,-76,-48].forEach(py=>{x.beginPath();x.arc(0,py,6,0,7);x.fill()});
-  x.fillStyle=GOLD;x.beginPath();x.ellipse(0,-156,44,18,0,0,7);x.fill();x.fillRect(26,-152,18,60);
-  x.fillStyle='#f1c27d';x.beginPath();x.arc(0,-196,44,0,7);x.fill();
-  x.fillStyle='#6d4c41';x.beginPath();x.arc(0,-172,35,.15,Math.PI-.15);x.fill();
-  x.fillStyle=INK;x.beginPath();x.arc(-15,-204,5,0,7);x.arc(16,-204,5,0,7);x.fill();
-  x.strokeStyle='#7f1d1d';x.lineWidth=4;x.beginPath();x.arc(0,-188,15,.25,Math.PI-.25);x.stroke();
-  x.fillStyle=TEAL;x.beginPath();x.ellipse(0,-234,76,19,0,0,7);x.fill();rr(-44,-292,88,64,18);x.fill();
-  x.fillStyle='#e9c46a';x.fillRect(-44,-242,88,15);star(50,-264,14,RED);
-  x.strokeStyle='#e76f51';x.lineWidth=27;x.lineCap='round';
-  x.beginPath();x.moveTo(44,-118);x.lineTo(118,-80);x.moveTo(-44,-112);x.lineTo(76,-50);x.stroke();
-  x.fillStyle='#f1c27d';x.beginPath();x.arc(120,-78,16,0,7);x.arc(78,-48,16,0,7);x.fill();
-  x.restore();
-}
-function rodLine(x0,y0,x1,y1,mx,my){
-  x.lineCap='round';x.strokeStyle=INK;x.lineWidth=10;
-  x.beginPath();x.moveTo(x0,y0);x.quadraticCurveTo((x0+x1)/2,(y0+y1)/2-95,x1,y1);x.stroke();
-  x.strokeStyle='#e9c46a';x.lineWidth=4;
-  x.beginPath();x.moveTo(x0,y0);x.quadraticCurveTo((x0+x1)/2,(y0+y1)/2-95,x1,y1);x.stroke();
-  x.fillStyle='#adb5bd';x.beginPath();x.arc(x0+44,y0+28,25,0,7);x.fill();
-  x.fillStyle=INK;x.beginPath();x.arc(x0+44,y0+28,11,0,7);x.fill();
-  const cx=(x1+mx)/2+52,cy=(y1+my)/2+42;
-  x.strokeStyle='rgba(10,16,32,.92)';x.lineWidth=8;
-  x.beginPath();x.moveTo(x1,y1);x.quadraticCurveTo(cx,cy,mx,my);x.stroke();
-  x.strokeStyle='#fff';x.lineWidth=3.6;
-  x.beginPath();x.moveTo(x1,y1);x.quadraticCurveTo(cx,cy,mx,my);x.stroke();
-  x.strokeStyle='#e5e7eb';x.lineWidth=6;x.beginPath();x.arc(mx,my,14,Math.PI*.15,Math.PI*1.55);x.stroke();
-  x.fillStyle=RED;x.beginPath();x.arc(mx,my,8,0,7);x.fill();star(mx-22,my-26,13,'#fff');
-}
-function splash(cx,cy,s){
-  for(let i=0;i<40;i++){const a=-Math.PI*(i/40),r=(66+((i*37)%126))*s;
-    x.fillStyle=i%3?'rgba(255,255,255,.92)':'rgba(144,224,239,.95)';
-    x.beginPath();x.arc(cx+Math.cos(a)*r*1.5,cy+Math.sin(a)*r*.52,4+(i%5)*2.4,0,7);x.fill()}
-  x.strokeStyle='rgba(255,255,255,.88)';for(let i=0;i<4;i++){x.lineWidth=4-i*.6;
-    x.beginPath();x.ellipse(cx,cy+8,148*s+i*54*s,27*s+i*10*s,0,0,7);x.stroke()}
-}
-function coinIcon(cx,cy,s){x.save();x.translate(cx,cy);x.scale(s,s);
-  const g=x.createRadialGradient(-8,-8,2,0,0,30);g.addColorStop(0,'#fff3b0');g.addColorStop(1,'#f59e0b');
-  x.fillStyle=g;x.beginPath();x.arc(0,0,29,0,7);x.fill();x.lineWidth=4;x.strokeStyle='#92400e';x.stroke();
-  txt('¢',0,13,36,'#92400e','center');x.restore()}
+const CHARM_MATERIALS = ['Brass', 'Jade', 'Obsidian', 'Pearl', 'Cedar', 'Iron',
+  'Amber', 'Bone', 'Glass', 'Copper', 'Slate', 'Ivory', 'Coral', 'Tin', 'Oak', 'Opal'];
+const CHARM_EFFECTS = ['+8% price', 'tension -6', 'ink +40', 'surge guard',
+  'deep lure', 'sky lure', 'double ink', 'calm water', 'boss scent', 'second chance'];
+const CHARMS = [];
+for (const m of CHARM_MATERIALS) for (const e of CHARM_EFFECTS)
+  CHARMS.push(m + ' charm: ' + e); // 16 x 10 = 160 charms
 
-// --- Cover grammar: rule banner -> arena action -> PLAN -> tension -> footer
-function banner(){
-  x.fillStyle=RED;x.fillRect(0,0,W,66);x.fillStyle=GOLD;x.fillRect(0,66,W,5);
-  txt('BANK A CATCH TO INK ITS SPOT — SNAP, THE SPOT STAYS BLANK',640,47,36,'#ffffff','center');
+const REGIONS = ['Reed Fen', 'Lantern Bay', 'Inkfall', 'Glass Shoal',
+  'Ember Delta', 'Moonmere', 'Storm Reeds', 'Velvet Deep'];
+const SPOTS = [];
+REGIONS.forEach(r => { for (let i = 1; i <= 12; i++) SPOTS.push(r + ' spot ' + i); }); // 96
+
+const BOSSES = ['OLD BELLBACK', 'THE LANTERN EATER', 'MOTHER OF TIDES', 'INKWHALE',
+  'THE DROWNED KING', 'GLASS LEVIATHAN', 'EMBER SERPENT', 'THE LAST KOI',
+  'STORM GAR', 'PEARL TYRANT', 'THE BLANK ONE', 'ATLAS ITSELF']; // 12
+
+const BAIT_BASES = ['Worm', 'Moth', 'Shrimp', 'Berry', 'Minnow', 'Cricket'];
+const BAIT_INFUSIONS = ['ink', 'honey', 'ember', 'mint', 'smoke', 'moonwater'];
+const BAITS = [];
+for (const b of BAIT_BASES) for (const i of BAIT_INFUSIONS) BAITS.push(i + ' ' + b); // 36
+
+const INK_RULES = ['Release paints its layer', 'Full layer doubles prices',
+  'Snap washes the layer blank', 'Boss ink paints two layers',
+  'Sky fish paint at dawn only', 'Deep ink never fades',
+  'A blank layer halves ink bonus', 'Paint all five: Atlas opens']; // 8
+
+const CASTS_PER_RUN = 51;
+const COUNTS = {
+  species: SPECIES.length, lureForms: LURE_FORMS.length, charms: CHARMS.length,
+  spots: SPOTS.length, bosses: BOSSES.length, baits: BAITS.length,
+  inkRules: INK_RULES.length, casts: CASTS_PER_RUN, layers: LAYERS.length,
+};
+const EXPECTED = { species: 60, lureForms: 720, charms: 160, spots: 96,
+  bosses: 12, baits: 36, inkRules: 8, casts: 51, layers: 5 };
+for (const k in EXPECTED)
+  if (COUNTS[k] !== EXPECTED[k]) throw new Error('count drift: ' + k);
+
+// ---------- core rule: release paints, full layer doubles, snap washes ----------
+const PAINT_TO_FILL = 4;
+function newAtlas() {
+  const painted = {}; LAYERS.forEach(l => painted[l] = 0);
+  return { painted, coins: 12480, cast: 28, released: 0, banked: 0, snapped: 0 };
 }
-function subHud(right){
-  x.fillStyle=DEEP;x.fillRect(0,71,W,42);
-  txt('INKLAKE FISHING',24,102,27,GOLD);
-  txt('DAY '+day+'/'+DAYS+'  ·  LAKE INKED '+inked+'/'+SPOTS.length+'  ·  SPECIES '+caught+'/'+SPECIES.length,470,102,23,'#caf0f8');
-  coinIcon(1052,92,.62);txt(right,1088,103,27,'#ffffff');
+function layerFull(atlas, layer) { return atlas.painted[layer] >= PAINT_TO_FILL; }
+function releaseFish(atlas, fish) {
+  atlas.painted[fish.layer] = Math.min(PAINT_TO_FILL, atlas.painted[fish.layer] + 1);
+  atlas.released++;
+  return { painted: atlas.painted[fish.layer], full: layerFull(atlas, fish.layer) };
 }
-function plan(eq){
-  box(12,612,1256,68,CREAM,RED,5);
-  txt('PLAN',92,660,36,RED,'center');txt(eq,712,660,33,DEEP,'center');
+function bankValue(atlas, fish) {
+  const mult = layerFull(atlas, fish.layer) ? 2 : 1;
+  return Math.round(fish.kg * fish.price * mult) + fish.ink;
 }
-function tensionRow(label){
-  x.fillStyle=DEEP;x.fillRect(0,688,W,58);
-  txt(label,24,727,25,'#caf0f8');
-  rr(300,704,760,26,13);x.fillStyle='#0b1d2a';x.fill();
-  const g=x.createLinearGradient(300,0,1060,0);g.addColorStop(0,'#06d6a0');g.addColorStop(.65,GOLD);g.addColorStop(1,RED);
-  rr(300,704,760*Math.min(100,tension)/100,26,13);x.fillStyle=g;x.fill();
-  txt(tension+'%',1256,732,40,tension>85?'#ff5964':GOLD,'right');
+function bankFish(atlas, fish) {
+  const v = bankValue(atlas, fish);
+  atlas.coins += v; atlas.banked++;
+  return v;
 }
-function footer(){
-  x.fillStyle=INK;x.fillRect(0,746,W,127);x.fillStyle=GOLD;x.fillRect(0,746,W,5);
-  txt(SPECIES.length+' SPECIES · '+BOSSES.length+' BOSSES · '+SPOTS.length+' SPOTS · '+BAITS.length+' BAITS · '+DAYS+' DAYS',640,810,44,GOLD,'center');
-  txt('CATCH → SELL / LOG → UPGRADE → BOSS   ·   SPACE REEL · ←→ STEER',640,854,23,'#caf0f8','center');
+function snapLine(atlas, fish) {
+  atlas.painted[fish.layer] = 0; // the layer washes blank, catch pays 0
+  atlas.snapped++;
+  return 0;
 }
-function intent(cx,cy,next,then){
-  box(cx-232,cy-36,464,72,INK,'#c77dff',5);
-  txt('NEXT '+next+'  →  THEN '+then,cx,cy+12,29,'#e0aaff','center');
+// The cover catch, priced by the same code the PLAN strip prints:
+const COVER_ATLAS = newAtlas();
+COVER_ATLAS.painted.SHALLOWS = PAINT_TO_FILL; // shallows already painted full
+const COVER_FISH = { name: 'Gilded Koi', layer: 'SHALLOWS', kg: 42.6, price: 200, ink: 1330 };
+const COVER_BANK = bankValue(COVER_ATLAS, COVER_FISH); // 42.6*200*2 + 1330 = 18370
+const BOSS_FISH = { name: 'OLD BELLBACK', layer: 'DEEP', kg: 88.8, price: 500, ink: 3850 };
+const BOSS_ATLAS = newAtlas(); BOSS_ATLAS.painted.DEEP = PAINT_TO_FILL;
+const BOSS_BANK = bankValue(BOSS_ATLAS, BOSS_FISH); // 88.8*500*2 + 3850 = 92650
+if (COVER_BANK !== 18370 || BOSS_BANK !== 92650) throw new Error('plan math drift');
+
+function simulate() {
+  const a = newAtlas();
+  const f = { name: 'Ember Pike', layer: 'MID', kg: 10, price: 100, ink: 50 };
+  for (let i = 0; i < PAINT_TO_FILL; i++) releaseFish(a, f);
+  const doubled = bankFish(a, f);           // full layer: 10*100*2+50 = 2050
+  const paid = snapLine(a, f);              // snap: pays 0, layer blank
+  const after = bankValue(a, f);            // blank again: 10*100+50 = 1050
+  return { doubled, paid, after, paintedMid: a.painted.MID, coins: a.coins };
 }
-function giant(cx,cy,big,small){
-  x.save();x.translate(cx,cy);x.rotate(-.09);
-  txt(big,0,30,112,'#ffffff','center');txt(small,0,90,46,'#ffd60a','center');x.restore();
+if (typeof module !== 'undefined') module.exports = { COUNTS, simulate, COVER_BANK, BOSS_BANK };
+
+// ---------- painted canvas ----------
+const cv = typeof document !== 'undefined' ? document.getElementById('c') : null;
+const g = cv ? cv.getContext('2d') : null;
+const W = 1280, H = 873;
+function grad(x0, y0, x1, y1, stops) {
+  const gr = g.createLinearGradient(x0, y0, x1, y1);
+  stops.forEach(s => gr.addColorStop(s[0], s[1])); return gr;
 }
-function baitHand(){
-  // depth on frame 1: the 1-of-3 bait hand you are fishing from
-  const hand=[['GOLD WORM','+40% RARE'],['INK LURE','BOSS FIRST'],['PEARL','+INK BONUS']];
-  hand.forEach((c,i)=>{const px=22+i*150;
-    box(px,468,138,132,i===1?'#fff3b0':CREAM,i===1?RED:INK,i===1?6:4);
-    if(i===0){x.strokeStyle='#ff8fab';x.lineWidth=13;x.lineCap='round';x.beginPath();
-      x.moveTo(px+34,532);x.quadraticCurveTo(px+58,492,px+78,524);x.quadraticCurveTo(px+94,548,px+106,502);x.stroke()}
-    if(i===1)bigFish(px+69,522,.2,'#ffafcc','#7209b7');
-    if(i===2){x.fillStyle='#4cc9f0';x.beginPath();x.moveTo(px+69,552);x.lineTo(px+36,512);x.lineTo(px+52,488);
-      x.lineTo(px+88,488);x.lineTo(px+104,512);x.closePath();x.fill();star(px+94,494,12,'#fff')}
-    txt(c[0],px+69,576,19,DEEP,'center');txt(c[1],px+69,596,16,RED,'center')});
-  box(122,438,240,30,INK,GOLD,3);txt('BAIT HAND 1 OF 3',242,461,19,'#ffffff','center');
+function rr(x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
-function mapStrip(cx,cy){
-  box(cx-218,cy-30,436,60,'rgba(255,246,224,.95)',INK,4);
-  SPOTS.forEach((s,i)=>{const px=cx-188+i*34;
-    x.fillStyle=i<inked?TEAL:'#ced4da';x.beginPath();x.arc(px,cy-4,13,0,7);x.fill();
-    x.lineWidth=3;x.strokeStyle=INK;x.stroke();
-    if(i===inked)star(px,cy-4,11,RED)});
-  txt('NEXT SPOT '+(inked+1)+'/'+SPOTS.length,cx,cy+24,18,DEEP,'center');
+function panel(x, y, w, h, fill, stroke) {
+  rr(x, y, w, h, 12); g.fillStyle = fill; g.fill();
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 2; g.stroke(); }
+}
+function txt(s, x, y, size, color, align, weight) {
+  g.font = (weight || 700) + ' ' + size + 'px Georgia, "Times New Roman", serif';
+  g.fillStyle = color; g.textAlign = align || 'left'; g.textBaseline = 'middle';
+  g.fillText(s, x, y);
+}
+function hill(base, amp, color, seed) {
+  g.fillStyle = color; g.beginPath(); g.moveTo(0, base);
+  for (let x = 0; x <= W; x += 32)
+    g.lineTo(x, base - amp * (0.55 + 0.45 * Math.sin(x / 170 + seed)) - 18 * Math.sin(x / 61 + seed * 2));
+  g.lineTo(W, base + 220); g.lineTo(0, base + 220); g.closePath(); g.fill();
+}
+function reeds(x, y, n, color, tall) {
+  g.strokeStyle = color; g.lineWidth = 3; g.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const rx = x + i * 13, sway = Math.sin(i * 1.7) * 14, hgt = tall * (0.7 + (i % 5) / 9);
+    g.beginPath(); g.moveTo(rx, y);
+    g.quadraticCurveTo(rx + sway * 0.4, y - hgt * 0.6, rx + sway, y - hgt); g.stroke();
+    g.fillStyle = color; g.beginPath();
+    g.ellipse(rx + sway, y - hgt - 6, 4, 11, sway / 60, 0, 7); g.fill();
+  }
+}
+function backdrop() {
+  g.fillStyle = grad(0, 0, 0, 470, [[0, '#2b1055'], [0.42, '#7b2d8b'], [0.72, '#e85d75'], [1, '#ffb35c']]);
+  g.fillRect(0, 0, W, 470);
+  const sun = g.createRadialGradient(880, 300, 10, 880, 300, 190);
+  sun.addColorStop(0, 'rgba(255,236,180,.95)'); sun.addColorStop(0.35, 'rgba(255,190,110,.55)');
+  sun.addColorStop(1, 'rgba(255,160,90,0)');
+  g.fillStyle = sun; g.fillRect(620, 60, 540, 430);
+  g.fillStyle = '#ffe9b8'; g.beginPath(); g.arc(880, 300, 52, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,220,230,.75)';
+  [[210, 130, 90], [430, 96, 64], [1080, 120, 78], [660, 150, 54]].forEach(c => {
+    g.beginPath(); g.ellipse(c[0], c[1], c[2], c[2] * 0.24, 0, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(c[0] + c[2] * 0.5, c[1] + 8, c[2] * 0.62, c[2] * 0.19, 0, 0, 7); g.fill();
+  });
+  hill(392, 120, '#4a2a72', 1.3); hill(430, 84, '#33204f', 4.1);
+  // layered water: one painted band per depth layer
+  const bands = [['#f7a56b', 452], ['#2e8fa3', 486], ['#1d6f8e', 528], ['#144e73', 576], ['#0b2f52', 632]];
+  bands.forEach((b, i) => {
+    g.fillStyle = grad(0, b[1], 0, b[1] + 90, [[0, b[0]], [1, bands[Math.min(4, i + 1)][0]]]);
+    g.fillRect(0, b[1], W, 96);
+    g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 2;
+    for (let x = 30 + i * 47; x < W; x += 150) {
+      g.beginPath(); g.moveTo(x, b[1] + 16 + (i % 3) * 9);
+      g.quadraticCurveTo(x + 26, b[1] + 8 + (i % 3) * 9, x + 54, b[1] + 16 + (i % 3) * 9); g.stroke();
+    }
+  });
+  // sun path glitter
+  g.fillStyle = 'rgba(255,214,140,.5)';
+  for (let i = 0; i < 26; i++) {
+    const y = 462 + i * 7, wdt = 26 + (i % 5) * 16;
+    g.fillRect(880 - wdt / 2 + Math.sin(i * 2.4) * 22, y, wdt, 3);
+  }
+  reeds(18, 560, 7, '#173d2e', 150); reeds(1150, 575, 8, '#122f24', 165);
+  reeds(90, 640, 5, '#0d2a33', 110);
+}
+function layerRail(painted) {
+  const names = ['SKY', 'SURFACE', 'SHALLOWS', 'MID', 'DEEP'];
+  names.forEach((n, i) => {
+    const y = 196 + i * 52, full = painted[i] >= PAINT_TO_FILL;
+    panel(14, y, 142, 40, full ? 'rgba(255,196,64,.92)' : 'rgba(10,24,48,.72)', 'rgba(255,255,255,.35)');
+    txt(n, 22, y + 21, 13, full ? '#3a2200' : '#eaf6ff');
+    for (let d = 0; d < PAINT_TO_FILL; d++) {
+      g.fillStyle = d < painted[i] ? (full ? '#7a4a00' : '#ffd166') : 'rgba(255,255,255,.25)';
+      g.beginPath(); g.arc(106 + d * 12, y + 21, 4.5, 0, 7); g.fill();
+    }
+  });
+}
+function angler(x, y, s) {
+  g.save(); g.translate(x, y); g.scale(s, s);
+  // boat
+  g.fillStyle = '#5a3418'; g.beginPath();
+  g.moveTo(-118, 96); g.lineTo(128, 96); g.lineTo(88, 138); g.lineTo(-78, 138); g.closePath(); g.fill();
+  g.fillStyle = '#7c4a22'; g.fillRect(-118, 88, 246, 14);
+  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 3;
+  [-70, -24, 24, 70].forEach(px => { g.beginPath(); g.moveTo(px, 102); g.lineTo(px - 8, 134); g.stroke(); });
+  g.fillStyle = '#ffd166'; g.beginPath(); g.arc(104, 74, 10, 0, 7); g.fill(); // lantern
+  g.strokeStyle = '#2c1a08'; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(104, 88); g.lineTo(104, 64); g.stroke();
+  // legs + coat
+  g.fillStyle = '#24365e'; g.fillRect(-26, 40, 20, 52); g.fillRect(4, 40, 20, 52);
+  g.fillStyle = '#101828'; g.fillRect(-30, 88, 28, 10); g.fillRect(2, 88, 28, 10);
+  const coat = grad(-40, -70, 46, 60, [[0, '#c0392b'], [0.6, '#96281b'], [1, '#6e1a10']]);
+  g.fillStyle = coat; g.beginPath();
+  g.moveTo(-38, 52); g.quadraticCurveTo(-46, -34, -16, -62);
+  g.lineTo(26, -62); g.quadraticCurveTo(48, -20, 40, 52); g.closePath(); g.fill();
+  g.fillStyle = '#f4d35e'; g.fillRect(-38, 30, 78, 9); // belt
+  g.fillStyle = '#fff3d6'; g.beginPath();
+  g.moveTo(-12, -62); g.lineTo(14, -62); g.lineTo(1, -26); g.closePath(); g.fill(); // shirt
+  // head + hat
+  g.fillStyle = '#f2c49b'; g.beginPath(); g.arc(2, -84, 27, 0, 7); g.fill();
+  g.fillStyle = '#3a2410'; g.beginPath(); g.arc(-24, -94, 10, 0, 7); g.fill(); // hair bun
+  g.fillStyle = '#1d4e5e'; g.beginPath(); g.ellipse(2, -106, 44, 12, -0.08, 0, 7); g.fill();
+  g.fillRect(-24, -128, 52, 26);
+  g.fillStyle = '#ffd166'; g.fillRect(-24, -108, 52, 7);
+  g.fillStyle = '#26221f'; g.beginPath(); g.arc(14, -86, 3.4, 0, 7); g.fill(); // eye
+  g.strokeStyle = '#a35b3a'; g.lineWidth = 3;
+  g.beginPath(); g.arc(12, -72, 8, 0.15, 1.5); g.stroke(); // smile
+  // arms to rod grip
+  g.strokeStyle = '#96281b'; g.lineWidth = 17; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(24, -44); g.quadraticCurveTo(66, -30, 92, -52); g.stroke();
+  g.beginPath(); g.moveTo(18, -18); g.quadraticCurveTo(52, -6, 76, -34); g.stroke();
+  g.fillStyle = '#f2c49b';
+  g.beginPath(); g.arc(94, -53, 9, 0, 7); g.fill();
+  g.beginPath(); g.arc(78, -35, 9, 0, 7); g.fill();
+  g.restore();
+  return { gripX: x + 94 * s, gripY: y - 53 * s, tipX: x + 330 * s, tipY: y - 215 * s };
+}
+function rodAndLine(rod, mouthX, mouthY) {
+  g.strokeStyle = '#2c1a08'; g.lineWidth = 6; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(rod.gripX - 34, rod.gripY + 22);
+  g.quadraticCurveTo(rod.gripX + 150, rod.gripY - 130, rod.tipX, rod.tipY); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineWidth = 2.4;
+  g.beginPath(); g.moveTo(rod.tipX, rod.tipY);
+  g.quadraticCurveTo((rod.tipX + mouthX) / 2 + 26, (rod.tipY + mouthY) / 2 + 44, mouthX, mouthY);
+  g.stroke();
+  g.strokeStyle = '#ffd166'; g.lineWidth = 4; // hook in the mouth
+  g.beginPath(); g.arc(mouthX - 4, mouthY + 8, 9, 2.6, 5.6); g.stroke();
+}
+function giantFish(cx, cy, s, palette, flip) {
+  g.save(); g.translate(cx, cy); g.scale((flip ? -1 : 1) * s * 1.18, s * 0.94);
+  // tail
+  g.fillStyle = palette.fin; g.beginPath();
+  g.moveTo(150, 0); g.quadraticCurveTo(238, -96, 252, -118);
+  g.quadraticCurveTo(226, -30, 236, 0); g.quadraticCurveTo(226, 34, 252, 118);
+  g.quadraticCurveTo(232, 92, 150, 0); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 3;
+  for (let i = -3; i <= 3; i++) {
+    g.beginPath(); g.moveTo(158, i * 6); g.quadraticCurveTo(210, i * 26, 240, i * 34); g.stroke();
+  }
+  // body
+  const body = grad(-190, -110, 170, 120, palette.body);
+  g.fillStyle = body; g.beginPath();
+  g.moveTo(-196, 6);
+  g.quadraticCurveTo(-150, -104, -10, -116);
+  g.quadraticCurveTo(120, -112, 172, -34);
+  g.quadraticCurveTo(188, 0, 172, 38);
+  g.quadraticCurveTo(110, 116, -16, 118);
+  g.quadraticCurveTo(-150, 112, -196, 6); g.closePath(); g.fill();
+  g.save(); g.clip();
+  // scale arcs
+  g.strokeStyle = palette.scale; g.lineWidth = 3;
+  for (let row = 0; row < 7; row++) for (let col = 0; col < 11; col++) {
+    const sx = -150 + col * 34 + (row % 2) * 17, sy = -84 + row * 28;
+    g.beginPath(); g.arc(sx, sy, 19, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+  }
+  // ink blotches (the painted layer on its skin)
+  g.fillStyle = palette.blotch;
+  [[-96, -52, 34], [-30, 30, 42], [58, -44, 30], [96, 44, 26], [-128, 40, 24]].forEach(b => {
+    g.beginPath(); g.ellipse(b[0], b[1], b[2], b[2] * 0.62, 0.4, 0, 7); g.fill();
+  });
+  g.fillStyle = 'rgba(255,255,255,.34)';
+  g.beginPath(); g.ellipse(-40, -78, 130, 26, -0.12, 0, 7); g.fill(); // top light
+  g.restore();
+  // dorsal + pectoral fins
+  g.fillStyle = palette.fin; g.beginPath();
+  g.moveTo(-70, -108); g.quadraticCurveTo(10, -162, 84, -104);
+  g.quadraticCurveTo(6, -88, -70, -108); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(-64, 34); g.quadraticCurveTo(-6, 96, 34, 108);
+  g.quadraticCurveTo(-24, 52, -64, 34); g.closePath(); g.fill();
+  // gill + eye + mouth (mouth at local -196,6 : the line lands here)
+  g.strokeStyle = 'rgba(60,20,10,.55)'; g.lineWidth = 5;
+  g.beginPath(); g.arc(-118, 2, 62, -1.15, 1.15); g.stroke();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(-152, -34, 17, 0, 7); g.fill();
+  g.fillStyle = '#1c2430'; g.beginPath(); g.arc(-156, -34, 9, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(-159, -38, 3.4, 0, 7); g.fill();
+  g.strokeStyle = '#7a2d16'; g.lineWidth = 6; g.lineCap = 'round';
+  g.beginPath(); g.arc(-188, 10, 17, 2.2, 4.4); g.stroke();
+  g.restore();
+  return { mouthX: cx + (flip ? 231 : -231) * s, mouthY: cy + 6 * s };
 }
 
-function scene1(){
-  const b=BOSSES[0];tension=72;
-  arena(468);banner();subHud('0');
-  mapStrip(248,158);
-  anglerBoat(392,428,.92);
-  splash(880,592,1.18);bigFish(880,408,1.32,GOLD,'#fb8500');
-  giant(880,398,b[1].toFixed(1)+' KG','BANK +'+bankOf(b).toLocaleString('en-US'));
-  intent(1002,178,'SURGE +18','DIVE');
-  rodLine(500,352,812,222,612,420);
-  baitHand();
-  plan(b[1].toFixed(1)+' KG × '+b[2]+' + INK '+b[3].toLocaleString('en-US')+' = BANK '+bankOf(b).toLocaleString('en-US')+' · SURGE 72→90 · SNAP = 0');
-  tensionRow('LINE TENSION');footer();
+function topBar(coins, cast) {
+  g.fillStyle = 'rgba(8,16,38,.88)'; g.fillRect(0, 0, W, 46);
+  txt('INKTIDE ATLAS', 18, 24, 25, '#ffd166');
+  txt('♥ 65/88', 268, 24, 20, '#ffb3c1');
+  txt('◉ ' + coins.toLocaleString('en-US'), 378, 24, 20, '#ffe9a8');
+  txt('CAST ' + cast + ' OF ' + COUNTS.casts + ' · REED FEN · SPOT 37/' + COUNTS.spots, 716, 24, 18, '#cfe8ff', 'center');
+  panel(1052, 7, 100, 32, '#17365e', '#7fb2e5'); txt('ATLAS [M]', 1102, 24, 17, '#eaf6ff', 'center');
+  panel(1162, 7, 100, 32, '#17365e', '#7fb2e5'); txt('CODEX [C]', 1212, 24, 17, '#eaf6ff', 'center');
 }
-function scene2(){
-  const b=BOSSES[0];tension=38;
-  arena(468);banner();subHud(bankOf(b).toLocaleString('en-US'));
-  box(70,140,1140,452,CREAM,INK,6);
-  txt('SOLD + LOGGED — SPOT INKED!',640,202,46,DEEP,'center');
-  bigFish(272,322,.58,GOLD,'#fb8500');txt(b[1].toFixed(1)+' KG',272,352,52,'#ffffff','center');txt('+'+bankOf(b).toLocaleString('en-US'),272,398,36,'#b45309','center');
-  txt(b[0]+'  ·  SPECIES '+caught+'/'+SPECIES.length,790,262,27,RED,'center');
-  txt(b[1].toFixed(1)+' KG × '+b[2]+' = '+(Math.round(b[1]*b[2])).toLocaleString('en-US')+'   +   INK SPOT '+b[3].toLocaleString('en-US')+'   =   BANK '+bankOf(b).toLocaleString('en-US'),790,318,29,DEEP,'center');
-  mapStrip(640,382);
-  txt('DRAFT 1 OF 3 BAITS FOR '+SPOTS[inked],640,470,32,DEEP,'center');
-  [['GOLD WORM','+40% RARE FISH'],['INK LURE','BOSSES BITE FIRST'],['PEARL CHARM','INK BONUS +50%']].forEach((c,i)=>{
-    const px=150+i*350;box(px,492,300,82,i===1?'#fff3b0':'#ffffff',i===1?RED:INK,i===1?6:4);
-    txt(c[0],px+150,528,27,DEEP,'center');txt(c[1],px+150,558,20,RED,'center')});
-  plan('SELL → LOG → DRAFT: NEXT SPOT PAYS ONLY IF YOU BANK IT');
-  tensionRow('DAY '+day+' OF '+DAYS);footer();
+function ruleBanner() {
+  panel(196, 56, 888, 62, 'rgba(16,10,44,.9)', '#ffd166');
+  txt('EVERY RELEASE PAINTS ITS DEPTH LAYER', 640, 78, 27, '#ffe9a8', 'center', 900);
+  txt('Bank a full layer to double prices — snap, and it washes blank', 640, 103, 18, '#f3d9ff', 'center', 600);
 }
-function scene3(){
-  tension=45;
-  arena(468);banner();subHud(bankOf(BOSSES[0]).toLocaleString('en-US'));
-  box(70,140,1140,452,CREAM,INK,6);
-  txt('UPGRADE BEFORE THE BOSS GATE',640,202,46,DEEP,'center');
-  const ups=[['ROD LV 4','TENSION CAP 90 → 100','2,400'],['LINE LV 3','SURGE +18 → +10','1,800'],['REEL LV 4','DIVE PULL −30%','2,100']];
-  ups.forEach((u,i)=>{const px=120+i*370;
-    box(px,232,330,190,i===1?'#fff3b0':'#ffffff',i===1?RED:INK,i===1?6:4);
-    txt(u[0],px+165,292,34,DEEP,'center');txt(u[1],px+165,338,23,RED,'center');
-    coinIcon(px+105,384,.72);txt(u[2],px+140,396,32,DEEP)});
-  txt('LAKE MAP — '+inked+'/'+SPOTS.length+' SPOTS INKED · BOSS GATE AT '+SPOTS[11],640,478,30,DEEP,'center');
-  SPOTS.forEach((s,i)=>{const px=150+i*90;
-    x.fillStyle=i<inked?TEAL:(i===11?'#7209b7':'#ced4da');
-    x.beginPath();x.arc(px,532,30,0,7);x.fill();x.lineWidth=4;x.strokeStyle=INK;x.stroke();
-    txt(String(i+1),px,543,26,'#ffffff','center')});
-  plan('UPGRADES MOVE THE INTENT: SURGE +18 BECOMES +10');
-  tensionRow('LINE TENSION');footer();
+function ledger(rows, title) {
+  panel(1058, 150, 208, 252, 'rgba(8,20,44,.86)', 'rgba(255,255,255,.4)');
+  txt(title, 1162, 172, 18, '#ffd166', 'center', 900);
+  rows.forEach((r, i) => {
+    txt(r[0], 1074, 204 + i * 34, 16, '#cfe8ff');
+    txt(r[1], 1250, 204 + i * 34, 16, r[2] || '#ffffff', 'right', 900);
+  });
 }
-function scene4(){
-  const b=BOSSES[2];tension=91;
-  arena(468);banner();subHud('48,250');
-  anglerBoat(392,432,.9);
-  splash(885,600,1.35);bigFish(885,405,1.52,'#7209b7','#10002b');
-  giant(885,392,b[1].toFixed(1)+' KG','BANK +'+bankOf(b).toLocaleString('en-US'));
-  intent(1002,178,'SNAP +9','DIVE');
-  txt('⚠ BOSS 3/3 · '+b[0],300,168,36,'#ffffff','center');
-  rodLine(492,356,790,218,548,418);
-  baitHand();
-  plan(b[1].toFixed(1)+' KG × '+b[2]+' + INK '+b[3].toLocaleString('en-US')+' = BANK '+bankOf(b).toLocaleString('en-US')+' · SNAP AT 100 · SNAP = 0');
-  tensionRow('LINE TENSION');footer();
+function intentChips(x, y, next, then) {
+  panel(x, y, 196, 38, '#8e1f1f', '#ffb3a0'); txt('NEXT ' + next, x + 98, y + 20, 19, '#fff', 'center', 900);
+  panel(x + 206, y, 196, 38, '#17365e', '#7fb2e5'); txt('THEN ' + then, x + 304, y + 20, 19, '#eaf6ff', 'center', 900);
 }
-function draw(){t++;x.clearRect(0,0,W,H);[scene1,scene2,scene3,scene4][scene-1]();
-  if(msg)txt(msg,640,640,34,GOLD,'center')}
-addEventListener('keydown',e=>{
-  if(e.key>='1'&&e.key<='4'){scene=+e.key;msg=''}
-  if(e.code==='Space'){e.preventDefault();tension=Math.min(100,tension+9);
-    msg=tension>=100?'LINE SNAPPED — SPOT STAYS BLANK':'REELING… '+tension+'%'}
-  if(e.key==='ArrowLeft')tension=Math.max(5,tension-6);
-  if(e.key==='ArrowRight')tension=Math.min(100,tension+4);
-  if(e.key.toLowerCase()==='r'){scene=1;tension=55;msg='NEW LAKE!'}
+function planStrip(text, right) {
+  panel(150, 642, 980, 44, 'rgba(10,14,34,.94)', '#ffd166');
+  txt('PLAN', 196, 665, 20, '#0b2f52', 'center', 900);
+  g.fillStyle = '#ffd166'; rr(164, 650, 64, 28, 7); g.fill();
+  txt('PLAN', 196, 665, 19, '#0b2f52', 'center', 900);
+  txt(text, 244, 665, 21, '#ffffff');
+  if (right) txt(right, 1114, 665, 19, '#ffb3a0', 'right', 900);
+}
+const HAND = [
+  { cost: 1, name: 'Inkdrop Lure', kind: 'LURE · SHALLOWS', big: '9', fx: 'Hook 9 · paints on release', col: '#1d7a8c', icon: '◐' },
+  { cost: 2, name: 'Lantern Moth', kind: 'BAIT · SKY', big: '+6', fx: 'Surge guard · ink +40', col: '#b3541e', icon: '✦' },
+  { cost: 1, name: 'Brass Charm', kind: 'CHARM · PRICE', big: '+8%', fx: 'Bank prices +8% this cast', col: '#8a6d1d', icon: '⬢' },
+  { cost: 0, name: 'Calm Water', kind: 'TONIC', big: '−18', fx: 'Tension −18 · steady hands', col: '#2e6b34', icon: '≈' },
+  { cost: 2, name: 'Atlas Net', kind: 'NET · BANK', big: '×2', fx: 'Full layer pays double', col: '#5b2a86', icon: '▦' },
+];
+function handCards(highlight) {
+  HAND.forEach((c, i) => {
+    const x = 252 + i * 162, y = i === highlight ? 682 : 696, w = 150, h = 150;
+    panel(x, y, w, h, '#fdf6e3', i === highlight ? '#ffd166' : '#3a2c14');
+    if (i === highlight) { g.strokeStyle = '#ffd166'; g.lineWidth = 5; rr(x - 3, y - 3, w + 6, h + 6, 14); g.stroke(); }
+    g.fillStyle = c.col; rr(x + 6, y + 6, w - 12, 34, 8); g.fill();
+    txt(c.name, x + w / 2 + 8, y + 24, 16, '#fff', 'center', 900);
+    g.fillStyle = '#17365e'; g.beginPath(); g.arc(x + 17, y + 23, 14, 0, 7); g.fill();
+    txt(String(c.cost), x + 17, y + 24, 17, '#fff', 'center', 900);
+    g.fillStyle = grad(x, y + 46, x, y + 104, [[0, c.col], [1, '#101828']]);
+    rr(x + 10, y + 46, w - 20, 56, 8); g.fill();
+    txt(c.icon, x + 38, y + 75, 34, 'rgba(255,255,255,.85)', 'center');
+    txt(c.big, x + w - 38, y + 75, 30, '#ffd166', 'center', 900);
+    txt(c.kind, x + w / 2, y + 114, 12, '#6b5a33', 'center', 900);
+    txt(c.fx, x + w / 2, y + 133, 12.5, '#33302a', 'center', 600);
+  });
+  // energy + piles
+  g.fillStyle = '#f4a259'; g.beginPath(); g.arc(120, 742, 52, 0, 7); g.fill();
+  g.strokeStyle = '#7a3b12'; g.lineWidth = 4; g.stroke();
+  txt('2/3', 120, 736, 34, '#3a1c05', 'center', 900);
+  txt('ENERGY', 120, 766, 14, '#3a1c05', 'center', 900);
+  panel(52, 806, 136, 40, 'rgba(8,20,44,.88)', '#7fb2e5');
+  txt('LURE BOX 14', 120, 827, 16, '#eaf6ff', 'center');
+  panel(1092, 700, 172, 74, '#1d7a3a', '#b7f0c2');
+  txt('BANK IT [E]', 1178, 728, 23, '#fff', 'center', 900);
+  txt('or release to paint', 1178, 754, 15, '#d8ffd8', 'center', 600);
+  panel(1092, 786, 172, 40, 'rgba(8,20,44,.88)', '#7fb2e5');
+  txt('RELEASED 17', 1178, 807, 16, '#eaf6ff', 'center');
+}
+function footer() {
+  g.fillStyle = 'rgba(6,10,26,.95)'; g.fillRect(0, 848, W, 25);
+  txt(COUNTS.species + ' SPECIES · ' + COUNTS.lureForms + ' LURE FORMS · ' + COUNTS.charms +
+    ' CHARMS · ' + COUNTS.spots + ' SPOTS · ' + COUNTS.bosses + ' BOSSES · ' + COUNTS.baits +
+    ' BAITS · ' + COUNTS.inkRules + ' INK RULES · ' + COUNTS.casts + ' CASTS A RUN',
+    640, 861, 17, '#ffe9a8', 'center', 900);
+}
+function tensionBar(pct) {
+  panel(150, 606, 470, 28, 'rgba(8,20,44,.88)', 'rgba(255,255,255,.4)');
+  g.fillStyle = grad(158, 0, 612, 0, [[0, '#37b24d'], [0.62, '#ffd166'], [1, '#e03131']]);
+  rr(158, 613, 454 * pct / 100, 14, 7); g.fill();
+  txt('TENSION ' + pct + '%', 385, 621, 16, '#0b2f52', 'center', 900);
+}
+const KOI = { body: [[0, '#ffb35c'], [0.55, '#f07f3c'], [1, '#c94f2e']], fin: '#e85d75',
+  scale: 'rgba(122,45,22,.45)', blotch: 'rgba(255,246,230,.85)' };
+const BOSS_PAL = { body: [[0, '#3d5a80'], [0.55, '#274156'], [1, '#14273d']], fin: '#5e8ca8',
+  scale: 'rgba(152,193,217,.5)', blotch: 'rgba(255,209,102,.8)' };
+
+function sceneCover() {
+  backdrop(); topBar(12480, 28); ruleBanner();
+  layerRail([3, 0, 4, 2, 1]);
+  const rod = angler(300, 470, 1.12);
+  const fish = giantFish(830, 448, 1.06, KOI, false);
+  rodAndLine(rod, fish.mouthX, fish.mouthY);
+  txt('42.6 KG', 838, 392, 58, '#ffffff', 'center', 900);
+  txt('BANK +18,370', 838, 522, 40, '#ffd166', 'center', 900);
+  panel(668, 540, 340, 36, 'rgba(10,14,34,.9)', '#ffd166');
+  txt('GILDED KOI · SHALLOWS FULL ×2', 838, 559, 18, '#ffe9a8', 'center', 900);
+  intentChips(560, 150, 'SURGE +18', 'DIVE');
+  ledger([['Layer', 'SHALLOWS 4/4', '#ffd166'], ['Price', '200 ×2'], ['Ink bonus', '+1,330'],
+    ['Released', '17'], ['Atlas painted', '10/20'], ['Snap risk', '72%', '#ffb3a0']], 'TIDE LEDGER');
+  tensionBar(72);
+  planStrip('42.6 KG × 200 ×2 FULL LAYER + INK 1,330 = BANK 18,370', 'SNAP = 0 · LAYER BLANK');
+  handCards(4); footer();
+}
+function sceneDraft() {
+  backdrop(); topBar(30850, 29); ruleBanner(); layerRail([3, 1, 4, 2, 1]);
+  const rod = angler(268, 478, 1.0);
+  const fish = giantFish(790, 470, 0.72, KOI, false);
+  rodAndLine(rod, fish.mouthX, fish.mouthY);
+  txt('+18,370 BANKED', 640, 168, 44, '#ffd166', 'center', 900);
+  txt('Coins 12,480 → 30,850 · shallows stayed painted · draft 1 of 3', 640, 206, 21, '#ffffff', 'center');
+  const drafts = [
+    { name: 'Opal Charm', kind: 'CHARM · SECOND CHANCE', big: '↺', fx: 'First snap each run is free', col: '#5b2a86' },
+    { name: 'Emberfly Lure', kind: 'LURE · DEEP', big: '12', fx: 'Hook 12 · deep fish rise', col: '#b3541e' },
+    { name: 'Moonwater Bait', kind: 'BAIT · SKY', big: '+9', fx: 'Sky fish paint twice', col: '#1d7a8c' }];
+  drafts.forEach((c, i) => {
+    const x = 372 + i * 196, y = 238, w = 180, h = 236;
+    panel(x, y, w, h, '#fdf6e3', i === 0 ? '#ffd166' : '#3a2c14');
+    if (i === 0) { g.strokeStyle = '#ffd166'; g.lineWidth = 5; rr(x - 3, y - 3, w + 6, h + 6, 14); g.stroke(); }
+    g.fillStyle = c.col; rr(x + 8, y + 8, w - 16, 42, 9); g.fill();
+    txt(c.name, x + w / 2, y + 30, 19, '#fff', 'center', 900);
+    g.fillStyle = grad(x, y + 58, x, y + 150, [[0, c.col], [1, '#101828']]);
+    rr(x + 12, y + 58, w - 24, 92, 9); g.fill();
+    txt(c.big, x + w / 2, y + 106, 52, '#ffd166', 'center', 900);
+    txt(c.kind, x + w / 2, y + 172, 13, '#6b5a33', 'center', 900);
+    txt(c.fx, x + w / 2, y + 198, 14.5, '#33302a', 'center', 600);
+    txt(i === 0 ? '★ DRAFTED' : 'press ' + (i + 1), x + w / 2, y + 222, 14, i === 0 ? '#8a6d1d' : '#888', 'center', 900);
+  });
+  ledger([['Coins', '30,850', '#ffd166'], ['Banked', '9'], ['Released', '17'],
+    ['Atlas', '11/20'], ['Charms held', '6/' + COUNTS.charms], ['Next spot', '38/' + COUNTS.spots]], 'TIDE LEDGER');
+  planStrip('DRAFT OPAL CHARM → FIRST SNAP FREE · DEEP LAYER NEXT', 'CAST 29/51');
+  handCards(2); footer();
+}
+function sceneMap() {
+  backdrop(); topBar(30850, 30); ruleBanner(); layerRail([3, 1, 4, 3, 1]);
+  panel(196, 150, 846, 452, 'rgba(10,18,44,.92)', '#ffd166');
+  txt('THE INKTIDE ATLAS — PAINT ALL FIVE LAYERS', 619, 184, 27, '#ffe9a8', 'center', 900);
+  const rows = [['SKY', 3, '#f7a56b'], ['SURFACE', 1, '#2e8fa3'], ['SHALLOWS', 4, '#37b24d'],
+    ['MID', 3, '#1d6f8e'], ['DEEP', 1, '#5b2a86']];
+  rows.forEach((r, i) => {
+    const y = 222 + i * 66;
+    txt(r[0], 238, y + 22, 20, '#eaf6ff', 'left', 900);
+    for (let d = 0; d < PAINT_TO_FILL; d++) {
+      const x = 404 + d * 114;
+      panel(x, y, 102, 44, d < r[1] ? r[2] : 'rgba(255,255,255,.1)', 'rgba(255,255,255,.45)');
+      txt(d < r[1] ? '✦ PAINTED' : 'blank', x + 52, y + 23, 16, d < r[1] ? '#fff' : '#9db8d2', 'center', 900);
+    }
+    txt(r[1] >= 4 ? '×2 PRICES' : r[1] + '/4', 986, y + 22, 19, r[1] >= 4 ? '#ffd166' : '#cfe8ff', 'center', 900);
+  });
+  txt('12/20 painted · 8 regions · 96 spots · boss gate at cast 44', 619, 572, 20, '#cfe8ff', 'center');
+  ledger([['Coins', '30,850', '#ffd166'], ['Atlas', '12/20'], ['Full layers', '1/5'],
+    ['Regions', '3/8'], ['Bosses seen', '2/' + COUNTS.bosses], ['Casts left', '21']], 'TIDE LEDGER');
+  planStrip('RELEASE 1 MID FISH → MID FULL ×2 · THEN DIVE FOR DEEP', 'SNAP WASHES A LAYER');
+  handCards(0); footer();
+}
+function sceneBoss() {
+  backdrop(); topBar(30850, 44); ruleBanner(); layerRail([4, 2, 4, 4, 4]);
+  const rod = angler(282, 466, 1.12);
+  const fish = giantFish(846, 436, 1.18, BOSS_PAL, false);
+  rodAndLine(rod, fish.mouthX, fish.mouthY);
+  txt('88.8 KG', 856, 372, 62, '#ffffff', 'center', 900);
+  txt('BANK +92,650', 856, 520, 42, '#ffd166', 'center', 900);
+  panel(662, 540, 388, 36, 'rgba(40,8,8,.92)', '#ff8a7a');
+  txt('BOSS · OLD BELLBACK · DEEP FULL ×2', 856, 559, 18, '#ffd9d2', 'center', 900);
+  intentChips(560, 150, 'SNAP +9', 'DIVE DEEP');
+  ledger([['Layer', 'DEEP 4/4', '#ffd166'], ['Price', '500 ×2'], ['Ink bonus', '+3,850'],
+    ['Atlas', '18/20'], ['Boss', '1/' + COUNTS.bosses], ['Snap risk', '81%', '#ffb3a0']], 'BOSS LEDGER');
+  tensionBar(81);
+  planStrip('88.8 KG × 500 ×2 FULL LAYER + INK 3,850 = BANK 92,650', 'SNAP = 0 · DEEP BLANK');
+  handCards(4); footer();
+}
+const SCENES = [sceneCover, sceneDraft, sceneMap, sceneBoss];
+let scene = 0;
+function draw() { if (g) SCENES[scene](); }
+if (typeof document !== 'undefined') {
+  const q = new URLSearchParams(location.search).get('scene');
+  if (q) scene = Math.max(0, Math.min(3, parseInt(q, 10) - 1));
   draw();
-});
-cv.addEventListener('click',()=>{scene=scene%4+1;msg='';draw()});
-draw();setInterval(()=>{if(!qs.get('s'))draw()},140);
+  addEventListener('keydown', e => {
+    if (e.key >= '1' && e.key <= '4') scene = +e.key - 1;
+    else if (e.key === ' ') scene = (scene + 1) % 4;
+    draw();
+  });
+  cv.addEventListener('click', () => { scene = (scene + 1) % 4; draw(); });
+  window.INKTIDE = { COUNTS, simulate, COVER_BANK, BOSS_BANK };
+}

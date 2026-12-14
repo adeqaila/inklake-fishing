@@ -1,10 +1,10 @@
-// INKLAKE FISHING — Catch 24 Species · Reveal 100% Lake · Land 3 Legends · +9,850 Coins
-// An ink-lake fishing game: every catch inks one of 12 lake nodes, bait is
-// drafted 1-of-3, and three legendary boss fish gate the 100% lake reveal.
-// This program hands the static game/ folder in: it copies game/ and screenshots/
-// beside this file to /output and writes /output/dossier.json with the vendored
-// make.fun library. Serve locally with any static server over game/; outside the
-// grader container set MAKEFUN_OUTPUT_DIR to stand in for /output.
+// INKTIDE ATLAS — Release 60 Species · Paint 5 Layers · Bank +18,370 · 720 Lure Forms
+// A depth-layer fishing atlas: every release paints its layer, a full layer
+// doubles bank prices, and a snapped line washes that layer blank for 0.
+// This program hands the static game/ folder in: it copies game/ and
+// screenshots/ beside this file to /output and writes /output/dossier.json
+// with the vendored make.fun library. Serve game/ with any static server;
+// outside the grader container set MAKEFUN_OUTPUT_DIR to stand in for /output.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,4 +25,4 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
   game_max_files: 993,
   game_max_bytes: 50331648,
 }));
-console.log('INKLAKE FISHING dossier written to', join(out, 'dossier.json'));
+console.log('INKTIDE ATLAS dossier written to', join(out, 'dossier.json'));
