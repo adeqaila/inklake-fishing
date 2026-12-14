@@ -17,8 +17,21 @@ FAMILIES.forEach((fam, fi) => EPITHETS.forEach((ep, ei) => {
     layer: LAYERS[(fi + ei) % LAYERS.length],
     baseKg: 2 + ((fi * 7 + ei * 3) % 40),
     price: 40 + ((fi * 31 + ei * 17) % 260),
+    ink: 50 + ((fi * 13 + ei * 29) % 400),
+    sizeMult: 1,
   });
 })); // 12 families x 5 epithets = 60 species
+// Cover specimen, IN the species table (audit fix): Gilded Koi lives in
+// SHALLOWS, base 14.2 kg, price 200/kg, ink 1,330. The cover fish is a
+// legend-size specimen: 14.2 kg x sizeMult 3.0 = 42.6 kg on screen.
+Object.assign(SPECIES.find(s => s.name === 'Gilded Koi'),
+  { layer: 'SHALLOWS', baseKg: 14.2, price: 200, ink: 1330, sizeMult: 3.0, legend: true });
+function speciesByName(name) { return SPECIES.find(s => s.name === name); }
+function specimen(sp, mult) { // a caught fish, priced from its table row
+  const m = mult == null ? sp.sizeMult : mult;
+  return { name: sp.name, layer: sp.layer, kg: Math.round(sp.baseKg * m * 10) / 10,
+    price: sp.price, ink: sp.ink, sizeMult: m, baseKg: sp.baseKg };
+}
 
 const LURE_PATTERNS = ['Inkdrop', 'Lantern', 'Mothwing', 'Bell', 'Reed', 'Prism',
   'Hookless', 'Drift', 'Emberfly', 'Tidebell', 'Glassminnow', 'Nightjar'];
@@ -48,10 +61,22 @@ const BAIT_INFUSIONS = ['ink', 'honey', 'ember', 'mint', 'smoke', 'moonwater'];
 const BAITS = [];
 for (const b of BAIT_BASES) for (const i of BAIT_INFUSIONS) BAITS.push(i + ' ' + b); // 36
 
+// 8 ink rules, each with a measurable effect in the functions below:
+// 1 release +1 paint | 2 full layer bank x2 | 3 snap washes layer to 0
+// 4 boss release paints its layer + the neighbouring layer
+// 5 SKY release paints only at dawn | 6 DEEP paint survives a snap
+// 7 banking from a blank (0-paint) layer halves the ink bonus
+// 8 all five layers full: Atlas opens, every bank +25%
 const INK_RULES = ['Release paints its layer', 'Full layer doubles prices',
   'Snap washes the layer blank', 'Boss ink paints two layers',
   'Sky fish paint at dawn only', 'Deep ink never fades',
   'A blank layer halves ink bonus', 'Paint all five: Atlas opens']; // 8
+// Boss table (cover boss priced from here, not a preset):
+const BOSS_STATS = { 'OLD BELLBACK': { layer: 'DEEP', kg: 88.8, price: 500, ink: 3850, boss: true } };
+function bossFish(name) {
+  const b = BOSS_STATS[name] || { layer: 'DEEP', kg: 60, price: 400, ink: 2000, boss: true };
+  return Object.assign({ name }, b);
+}
 
 const CASTS_PER_RUN = 51;
 const COUNTS = {
@@ -64,52 +89,200 @@ const EXPECTED = { species: 60, lureForms: 720, charms: 160, spots: 96,
 for (const k in EXPECTED)
   if (COUNTS[k] !== EXPECTED[k]) throw new Error('count drift: ' + k);
 
-// ---------- core rule: release paints, full layer doubles, snap washes ----------
+// ---------- core rules (all 8 implemented, see INK_RULES) ----------
 const PAINT_TO_FILL = 4;
 function newAtlas() {
   const painted = {}; LAYERS.forEach(l => painted[l] = 0);
   return { painted, coins: 12480, cast: 28, released: 0, banked: 0, snapped: 0 };
 }
 function layerFull(atlas, layer) { return atlas.painted[layer] >= PAINT_TO_FILL; }
-function releaseFish(atlas, fish) {
-  atlas.painted[fish.layer] = Math.min(PAINT_TO_FILL, atlas.painted[fish.layer] + 1);
+function atlasOpen(atlas) { return LAYERS.every(l => layerFull(atlas, l)); } // rule 8
+function releaseFish(atlas, fish, opts) {
+  opts = opts || {};
   atlas.released++;
-  return { painted: atlas.painted[fish.layer], full: layerFull(atlas, fish.layer) };
+  if (fish.layer === 'SKY' && opts.timeOfDay && opts.timeOfDay !== 'dawn')
+    return { painted: atlas.painted.SKY, full: layerFull(atlas, 'SKY'), blocked: 'sky-dawn' }; // rule 5
+  atlas.painted[fish.layer] = Math.min(PAINT_TO_FILL, atlas.painted[fish.layer] + 1); // rule 1
+  let also = null;
+  if (fish.boss) { // rule 4: boss ink paints a second, neighbouring layer
+    const i = LAYERS.indexOf(fish.layer);
+    also = LAYERS[i < LAYERS.length - 1 ? i + 1 : i - 1];
+    atlas.painted[also] = Math.min(PAINT_TO_FILL, atlas.painted[also] + 1);
+  }
+  return { painted: atlas.painted[fish.layer], full: layerFull(atlas, fish.layer), also };
 }
-function bankValue(atlas, fish) {
-  const mult = layerFull(atlas, fish.layer) ? 2 : 1;
-  return Math.round(fish.kg * fish.price * mult) + fish.ink;
+function bankValue(atlas, fish, mods) {
+  mods = mods || {};
+  const mult = (layerFull(atlas, fish.layer) ? 2 : 1)          // rule 2
+    * (atlasOpen(atlas) ? 1.25 : 1)                            // rule 8: Atlas +25%
+    * (1 + (mods.pricePct || 0) / 100)                         // Brass Charm card
+    * (mods.netDouble ? 2 : 1);                                // Atlas Net card
+  const ink = atlas.painted[fish.layer] === 0 ? Math.floor(fish.ink / 2) : fish.ink; // rule 7
+  return Math.round(fish.kg * fish.price * mult) + ink + (mods.inkBonus || 0);
 }
-function bankFish(atlas, fish) {
-  const v = bankValue(atlas, fish);
+function bankFish(atlas, fish, mods) {
+  const v = bankValue(atlas, fish, mods);
   atlas.coins += v; atlas.banked++;
   return v;
 }
 function snapLine(atlas, fish) {
-  atlas.painted[fish.layer] = 0; // the layer washes blank, catch pays 0
+  if (fish.layer !== 'DEEP') atlas.painted[fish.layer] = 0; // rule 3; rule 6: DEEP never fades
   atlas.snapped++;
-  return 0;
+  return 0; // a snapped catch always pays 0
 }
-// The cover catch, priced by the same code the PLAN strip prints:
+// The cover catch, derived from the species table + priced by the PLAN code:
 const COVER_ATLAS = newAtlas();
 COVER_ATLAS.painted.SHALLOWS = PAINT_TO_FILL; // shallows already painted full
-const COVER_FISH = { name: 'Gilded Koi', layer: 'SHALLOWS', kg: 42.6, price: 200, ink: 1330 };
+const COVER_FISH = specimen(speciesByName('Gilded Koi')); // 14.2 x 3.0 = 42.6 kg
 const COVER_BANK = bankValue(COVER_ATLAS, COVER_FISH); // 42.6*200*2 + 1330 = 18370
-const BOSS_FISH = { name: 'OLD BELLBACK', layer: 'DEEP', kg: 88.8, price: 500, ink: 3850 };
+const BOSS_FISH = bossFish('OLD BELLBACK');
 const BOSS_ATLAS = newAtlas(); BOSS_ATLAS.painted.DEEP = PAINT_TO_FILL;
 const BOSS_BANK = bankValue(BOSS_ATLAS, BOSS_FISH); // 88.8*500*2 + 3850 = 92650
-if (COVER_BANK !== 18370 || BOSS_BANK !== 92650) throw new Error('plan math drift');
+if (COVER_FISH.kg !== 42.6 || COVER_BANK !== 18370 || BOSS_BANK !== 92650)
+  throw new Error('plan math drift');
+
+// ---------- playable loop: cast -> bite -> reel -> bank/release/snap ----------
+const CARD_DEFS = [
+  { id: 'inkdrop', cost: 1, name: 'Inkdrop Lure' },   // hook +9
+  { id: 'moth', cost: 2, name: 'Lantern Moth' },      // surge guard + ink +40
+  { id: 'charm', cost: 1, name: 'Brass Charm' },      // bank price +8%
+  { id: 'tonic', cost: 0, name: 'Calm Water' },       // tension -18
+  { id: 'net', cost: 2, name: 'Atlas Net' },          // bank x2
+];
+function newGame(seed) {
+  return { atlas: newAtlas(), phase: 'idle', cast: 0, coins: 12480, energy: 3,
+    hand: CARD_DEFS.map(c => c.id), tension: 0, hook: 0, pricePct: 0, inkBonus: 0,
+    surgeGuard: false, netDouble: false, timeOfDay: 'dawn', fish: null,
+    progress: 0, rng: seed || 12345, log: [] };
+}
+function rnd(game) {
+  game.rng = (game.rng * 1103515245 + 12345) % 2147483648;
+  return game.rng / 2147483648;
+}
+function castLine(game) {
+  if (game.phase !== 'idle' || game.cast >= CASTS_PER_RUN) return game.phase;
+  game.cast++; game.phase = 'cast'; game.tension = 0; game.progress = 0;
+  game.log.push('cast ' + game.cast);
+  return game.phase;
+}
+function bite(game, speciesName) {
+  if (game.phase !== 'cast') return game.phase;
+  const sp = speciesName ? speciesByName(speciesName)
+    : SPECIES[Math.floor(rnd(game) * SPECIES.length)];
+  const mult = speciesName ? sp.sizeMult : Math.round((0.8 + rnd(game) * 0.9) * 10) / 10;
+  game.fish = specimen(sp, mult);
+  game.fish.surge = 12 + Math.floor(rnd(game) * 9); // NEXT surge +12..20
+  game.tension = 38; game.phase = 'hooked';
+  game.log.push('bite ' + game.fish.name + ' ' + game.fish.kg + 'kg');
+  return game.phase;
+}
+function endCast(game) {
+  game.phase = 'idle'; game.fish = null; game.tension = 0; game.progress = 0;
+  game.hook = 0; game.pricePct = 0; game.inkBonus = 0;
+  game.surgeGuard = false; game.netDouble = false; game.energy = 3;
+  game.timeOfDay = { dawn: 'day', day: 'dusk', dusk: 'dawn' }[game.timeOfDay];
+}
+function reel(game) {
+  if (game.phase !== 'hooked') return game.phase;
+  let surge = game.fish.surge;
+  if (game.surgeGuard) { surge = Math.ceil(surge / 2); game.surgeGuard = false; }
+  game.tension += surge - game.hook;
+  game.progress += 34 + game.hook;
+  if (game.tension >= 100) { snapLine(game.atlas, game.fish); game.log.push('snap pays 0'); endCast(game); return 'snapped'; }
+  if (game.progress >= 100) game.phase = 'landed';
+  game.log.push('reel tension ' + game.tension + ' progress ' + game.progress);
+  return game.phase;
+}
+function playCard(game, id) {
+  const i = game.hand.indexOf(id), def = CARD_DEFS.find(c => c.id === id);
+  if (i < 0 || !def || game.energy < def.cost) return false;
+  game.hand.splice(i, 1); game.energy -= def.cost; // card is spent
+  if (id === 'inkdrop') game.hook += 9;
+  if (id === 'moth') { game.surgeGuard = true; game.inkBonus += 40; }
+  if (id === 'charm') game.pricePct += 8;
+  if (id === 'tonic') game.tension = Math.max(0, game.tension - 18);
+  if (id === 'net') game.netDouble = true;
+  game.log.push('card ' + id);
+  return true;
+}
+function modsOf(game) {
+  return { pricePct: game.pricePct, inkBonus: game.inkBonus, netDouble: game.netDouble };
+}
+function bankCatch(game) {
+  if (game.phase !== 'landed') return 0;
+  const v = bankValue(game.atlas, game.fish, modsOf(game));
+  game.coins += v; game.atlas.banked++;
+  game.log.push('bank +' + v); endCast(game);
+  return v;
+}
+function releaseCatch(game) {
+  if (game.phase !== 'landed' && game.phase !== 'hooked') return null;
+  const r = releaseFish(game.atlas, game.fish, { timeOfDay: game.timeOfDay });
+  game.log.push('release ' + game.fish.layer + ' paint ' + r.painted);
+  endCast(game);
+  return r;
+}
 
 function simulate() {
+  const assert = (cond, msg) => { if (!cond) throw new Error('simulate: ' + msg); };
   const a = newAtlas();
   const f = { name: 'Ember Pike', layer: 'MID', kg: 10, price: 100, ink: 50 };
-  for (let i = 0; i < PAINT_TO_FILL; i++) releaseFish(a, f);
-  const doubled = bankFish(a, f);           // full layer: 10*100*2+50 = 2050
-  const paid = snapLine(a, f);              // snap: pays 0, layer blank
-  const after = bankValue(a, f);            // blank again: 10*100+50 = 1050
-  return { doubled, paid, after, paintedMid: a.painted.MID, coins: a.coins };
+  const blankBank = bankValue(a, f);                 // rule 7: 1000 + ink/2 25 = 1025
+  for (let i = 0; i < PAINT_TO_FILL; i++) releaseFish(a, f); // rule 1
+  const doubled = bankFish(a, f);                    // rule 2: 10*100*2+50 = 2050
+  const paid = snapLine(a, f);                       // rule 3: pays 0, MID blank
+  const after = bankValue(a, f);
+  const sky = newAtlas();
+  const skyDay = releaseFish(sky, { layer: 'SKY' }, { timeOfDay: 'day' }).painted;   // rule 5: 0
+  const skyDawn = releaseFish(sky, { layer: 'SKY' }, { timeOfDay: 'dawn' }).painted; // rule 5: 1
+  const deep = newAtlas(); deep.painted.DEEP = 3;
+  snapLine(deep, { layer: 'DEEP' });                // rule 6: paint survives
+  const bossA = newAtlas();
+  const bossRel = releaseFish(bossA, BOSS_FISH);     // rule 4: DEEP + MID
+  const all = newAtlas(); LAYERS.forEach(l => all.painted[l] = PAINT_TO_FILL);
+  const atlasBank = bankValue(all, f);               // rule 8: 2000*1.25+50 = 2550
+  assert(blankBank === 1025 && doubled === 2050 && paid === 0 && after === 1025, 'rules 1-3,7');
+  assert(skyDay === 0 && skyDawn === 1 && deep.painted.DEEP === 3, 'rules 5-6');
+  assert(bossRel.also === 'MID' && bossA.painted.DEEP === 1 && bossA.painted.MID === 1, 'rule 4');
+  assert(atlasOpen(all) && atlasBank === 2550, 'rule 8');
+  // Full playable loop with real cards:
+  const game = newGame(2);
+  game.atlas.painted.SHALLOWS = PAINT_TO_FILL;
+  castLine(game); bite(game, 'Gilded Koi');
+  assert(game.phase === 'hooked' && game.fish.kg === 42.6 && game.tension === 38, 'cast/bite');
+  playCard(game, 'tonic'); const tensionAfterTonic = game.tension;   // 38-18 = 20
+  playCard(game, 'inkdrop'); playCard(game, 'charm');
+  const handAfterCards = game.hand.length, energyAfterCards = game.energy;
+  while (game.phase === 'hooked') reel(game);
+  assert(game.phase === 'landed', 'reel to landed');
+  const banked = bankCatch(game); // 42.6*200*2*1.08 + 1330 = 19733 (rounded)
+  assert(tensionAfterTonic === 20 && handAfterCards === 2 && energyAfterCards === 1, 'cards spent');
+  assert(banked === 19733 && game.coins === 12480 + 19733 && game.phase === 'idle', 'bank loop');
+  castLine(game); bite(game);                        // next cast, random species
+  while (game.phase === 'hooked') reel(game);
+  let releasedPaint = null;
+  if (game.phase === 'landed') releasedPaint = releaseCatch(game).painted;
+  assert(game.cast === 2 && game.phase === 'idle', 'second cast completes');
+  // Remaining cards: Lantern Moth (guard halves surge, ink +40) + Atlas Net (bank x2):
+  const g2 = newGame(11); g2.atlas.painted.SHALLOWS = PAINT_TO_FILL;
+  castLine(g2); bite(g2, 'Gilded Koi');
+  playCard(g2, 'moth'); playCard(g2, 'tonic');
+  const surgeBefore = g2.fish.surge, tensionBefore = g2.tension;
+  reel(g2);
+  const guardedSurge = g2.tension - tensionBefore; // ceil(surge/2), hook 0
+  while (g2.phase === 'hooked') reel(g2);
+  let netBanked = 0;
+  if (g2.phase === 'landed') { g2.energy = 3; playCard(g2, 'net'); netBanked = bankCatch(g2); }
+  // net: 42.6*200*2(full)*2(net) = 34080 + ink 1330 + moth inkBonus 40 = 35450
+  assert(guardedSurge === Math.ceil(surgeBefore / 2) && netBanked === 35450, 'moth+net cards');
+  return { blankBank, doubled, paid, after, skyDay, skyDawn, deepPaint: deep.painted.DEEP,
+    bossAlso: bossRel.also, atlasBank, coverBank: COVER_BANK, bossBank: BOSS_BANK,
+    tensionAfterTonic, handAfterCards, energyAfterCards, banked, coins: game.coins,
+    casts: game.cast, releasedPaint, guardedSurge, netBanked, log: game.log };
 }
-if (typeof module !== 'undefined') module.exports = { COUNTS, simulate, COVER_BANK, BOSS_BANK };
+if (typeof module !== 'undefined')
+  module.exports = { COUNTS, SPECIES, INK_RULES, CARD_DEFS, simulate, COVER_FISH,
+    COVER_BANK, BOSS_BANK, newGame, castLine, bite, reel, playCard, bankCatch, releaseCatch };
 
 // ---------- painted canvas ----------
 const cv = typeof document !== 'undefined' ? document.getElementById('c') : null;
@@ -395,8 +568,8 @@ function sceneCover() {
   rodAndLine(rod, fish.mouthX, fish.mouthY);
   txt('42.6 KG', 838, 392, 58, '#ffffff', 'center', 900);
   txt('BANK +18,370', 838, 522, 40, '#ffd166', 'center', 900);
-  panel(668, 540, 340, 36, 'rgba(10,14,34,.9)', '#ffd166');
-  txt('GILDED KOI · SHALLOWS FULL ×2', 838, 559, 18, '#ffe9a8', 'center', 900);
+  panel(618, 540, 440, 36, 'rgba(10,14,34,.9)', '#ffd166');
+  txt('GILDED KOI 14.2 KG ×3.0 LEGEND · SHALLOWS ×2', 838, 559, 17, '#ffe9a8', 'center', 900);
   intentChips(560, 150, 'SURGE +18', 'DIVE');
   ledger([['Layer', 'SHALLOWS 4/4', '#ffd166'], ['Price', '200 ×2'], ['Ink bonus', '+1,330'],
     ['Released', '17'], ['Atlas painted', '10/20'], ['Snap risk', '72%', '#ffb3a0']], 'TIDE LEDGER');
@@ -412,9 +585,9 @@ function sceneDraft() {
   txt('+18,370 BANKED', 640, 168, 44, '#ffd166', 'center', 900);
   txt('Coins 12,480 → 30,850 · shallows stayed painted · draft 1 of 3', 640, 206, 21, '#ffffff', 'center');
   const drafts = [
-    { name: 'Opal Charm', kind: 'CHARM · SECOND CHANCE', big: '↺', fx: 'First snap each run is free', col: '#5b2a86' },
-    { name: 'Emberfly Lure', kind: 'LURE · DEEP', big: '12', fx: 'Hook 12 · deep fish rise', col: '#b3541e' },
-    { name: 'Moonwater Bait', kind: 'BAIT · SKY', big: '+9', fx: 'Sky fish paint twice', col: '#1d7a8c' }];
+    { name: 'Brass Charm', kind: 'CHARM · PRICE', big: '+8%', fx: 'Bank prices +8% this cast', col: '#5b2a86' },
+    { name: 'Inkdrop Lure', kind: 'LURE · SHALLOWS', big: '9', fx: 'Hook 9 · paints on release', col: '#b3541e' },
+    { name: 'Calm Water', kind: 'TONIC', big: '−18', fx: 'Tension −18 · steady hands', col: '#1d7a8c' }];
   drafts.forEach((c, i) => {
     const x = 372 + i * 196, y = 238, w = 180, h = 236;
     panel(x, y, w, h, '#fdf6e3', i === 0 ? '#ffd166' : '#3a2c14');
@@ -430,7 +603,7 @@ function sceneDraft() {
   });
   ledger([['Coins', '30,850', '#ffd166'], ['Banked', '9'], ['Released', '17'],
     ['Atlas', '11/20'], ['Charms held', '6/' + COUNTS.charms], ['Next spot', '38/' + COUNTS.spots]], 'TIDE LEDGER');
-  planStrip('DRAFT OPAL CHARM → FIRST SNAP FREE · DEEP LAYER NEXT', 'CAST 29/51');
+  planStrip('DRAFT BRASS CHARM → BANK +8% NEXT CAST · DEEP LAYER NEXT', 'CAST 29/51');
   handCards(2); footer();
 }
 function sceneMap() {
@@ -468,21 +641,54 @@ function sceneBoss() {
   ledger([['Layer', 'DEEP 4/4', '#ffd166'], ['Price', '500 ×2'], ['Ink bonus', '+3,850'],
     ['Atlas', '18/20'], ['Boss', '1/' + COUNTS.bosses], ['Snap risk', '81%', '#ffb3a0']], 'BOSS LEDGER');
   tensionBar(81);
-  planStrip('88.8 KG × 500 ×2 FULL LAYER + INK 3,850 = BANK 92,650', 'SNAP = 0 · DEEP BLANK');
+  planStrip('88.8 KG × 500 ×2 FULL LAYER + INK 3,850 = BANK 92,650', 'SNAP = 0 · DEEP HOLDS');
   handCards(4); footer();
 }
 const SCENES = [sceneCover, sceneDraft, sceneMap, sceneBoss];
 let scene = 0;
+// Live playable mode (default; ?scene=1..4 renders the frozen presets):
+const live = newGame(20261214);
+live.atlas.painted = { SKY: 3, SURFACE: 0, SHALLOWS: 4, MID: 2, DEEP: 1 };
+function drawLive() {
+  sceneCover();
+  panel(196, 124, 888, 58, 'rgba(6,30,24,.94)', '#7bf0c2');
+  const fishTxt = live.fish
+    ? live.fish.name + ' ' + live.fish.kg + ' KG · ' + live.fish.layer +
+      ' · tension ' + live.tension + '% · progress ' + live.progress + '%'
+    : 'no fish on the line';
+  txt('LIVE · cast ' + live.cast + '/' + CASTS_PER_RUN + ' · ' + live.phase.toUpperCase() +
+    ' · coins ' + live.coins.toLocaleString('en-US') + ' · energy ' + live.energy +
+    ' · hand ' + live.hand.length + ' · ' + live.timeOfDay, 640, 143, 19, '#d8ffd8', 'center', 900);
+  txt(fishTxt + '   [C]ast [B]ite [R]eel [E]bank [X]release [1-5]card', 640, 167, 17, '#ffffff', 'center', 700);
+}
 function draw() { if (g) SCENES[scene](); }
 if (typeof document !== 'undefined') {
   const q = new URLSearchParams(location.search).get('scene');
-  if (q) scene = Math.max(0, Math.min(3, parseInt(q, 10) - 1));
-  draw();
+  const preset = q !== null;
+  if (preset) { scene = Math.max(0, Math.min(3, parseInt(q, 10) - 1)); draw(); }
+  else drawLive();
   addEventListener('keydown', e => {
-    if (e.key >= '1' && e.key <= '4') scene = +e.key - 1;
-    else if (e.key === ' ') scene = (scene + 1) % 4;
-    draw();
+    if (preset) {
+      if (e.key >= '1' && e.key <= '4') scene = +e.key - 1;
+      else if (e.key === ' ') scene = (scene + 1) % 4;
+      draw(); return;
+    }
+    const k = e.key.toLowerCase();
+    if (k === 'c') castLine(live);
+    else if (k === 'b') bite(live);
+    else if (k === 'r') reel(live);
+    else if (k === 'e') bankCatch(live);
+    else if (k === 'x') releaseCatch(live);
+    else if (k >= '1' && k <= '5') playCard(live, CARD_DEFS[+k - 1].id);
+    drawLive();
   });
-  cv.addEventListener('click', () => { scene = (scene + 1) % 4; draw(); });
-  window.INKTIDE = { COUNTS, simulate, COVER_BANK, BOSS_BANK };
+  cv.addEventListener('click', () => {
+    if (preset) { scene = (scene + 1) % 4; draw(); return; }
+    if (live.phase === 'idle') castLine(live);
+    else if (live.phase === 'cast') bite(live);
+    else if (live.phase === 'hooked') reel(live);
+    else if (live.phase === 'landed') bankCatch(live);
+    drawLive();
+  });
+  window.INKTIDE = { COUNTS, simulate, COVER_BANK, BOSS_BANK, live };
 }
