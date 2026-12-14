@@ -146,16 +146,55 @@ function lineToMouth(tx,ty,mx,my){
  x.fillStyle='#ef476f';x.beginPath();x.arc(mx,my,7,0,7);x.fill();x.fillStyle='#fff';x.beginPath();x.arc(mx-2,my-2,2.6,0,7);x.fill();
  sparkle(mx-20,my-24,12,'#ffffff');
 }
+// --- CEO pattern (top roguelike covers): rule banner -> action -> PLAN strip -> footer counts
+function ruleBanner(){
+ panel(10,8,1260,66,'rgba(157,2,8,.96)','#ffd166');
+ txt('EVERY CATCH INKS THE LAKE — SNAP THE LINE, LOSE THE INK',640,54,37,'#ffd166','center');
+}
+function miniHud(coinsTxt,speciesTxt){
+ panel(10,82,1260,50,'rgba(7,59,76,.92)','#ffd166');
+ txt('INKLAKE FISHING',28,118,30,'#ffd166');
+ txt('LAKE 67% · NODE 8/12',430,118,24,'#caf0f8');
+ icon('coin',800,107,.7);txt(coinsTxt,832,120,28,'#fff');
+ icon('gem',985,107,.65);txt('127',1018,120,28,'#fff');
+ icon('trophy',1105,104,.6);txt(speciesTxt,1138,120,28,'#fff');
+}
+function planStrip(eq){
+ panel(10,648,1260,66,'rgba(255,248,220,.97)','#d00000');
+ txt('PLAN',86,694,34,'#d00000','center');
+ txt(eq,700,694,36,'#073b4c','center');
+}
+function tensionStrip(){
+ panel(10,722,1260,62,'rgba(7,59,76,.94)','#ffd166');
+ txt('LINE TENSION',28,762,24,'#caf0f8');
+ rr(250,740,820,26,13);let g=x.createLinearGradient(250,0,1070,0);g.addColorStop(0,'#06d6a0');g.addColorStop(.65,'#ffd166');g.addColorStop(1,'#ef476f');x.fillStyle='#123';x.fill();rr(250,740,820*tension/100,26,13);x.fillStyle=g;x.fill();
+ txt(tension+'%',1252,764,36,tension>85?'#ff5964':'#ffd166','right');
+}
+function footerCounts(){
+ panel(10,792,1260,72,'rgba(16,0,43,.96)','#ffd166');
+ txt('24 SPECIES · 3 BOSSES · 12 SPOTS · 9 BAITS · 7 DAYS',640,843,44,'#ffd166','center');
+}
+function intentTag(cx,cy,next,then){
+ panel(cx-215,cy-34,430,68,'rgba(16,0,43,.94)','#c77dff');
+ txt('NEXT '+next+'  →  THEN '+then,cx,cy+11,27,'#e0aaff','center');
+}
+function giantOnFish(cx,cy,big,small){
+ x.save();x.translate(cx,cy);x.rotate(-.1);
+ txt(big,0,26,104,'#ffffff','center');
+ txt(small,0,82,44,'#ffd60a','center');
+ x.restore();
+}
 function scene1(){
- bg();hud();
- boat(300,650,1.05);angler(285,470,.92);rod(398,482,835,300,95);
- splash(850,690,1.25);fish(850,505,1.28,-1,FISH[0][1],FISH[0][2]);
- fish(170,735,.42,1,FISH[2][1],FISH[2][2]);fish(1135,720,.5,-1,FISH[4][1],FISH[4][2]);
- popup('+9,850','LEGENDARY CATCH!',640,330);
- lineToMouth(835,300,592,514);
- panel(430,118,420,64,'rgba(157,2,8,.94)','#ffd166');txt('42.6 KG  =  3× YOUR BEST!',640,160,30,'#fff','center');
- baitBar();tensionBar();
- txt('SPACE REEL · ←→ STEER · R NEW LAKE',640,728,20,'#fff','center');
+ bg();ruleBanner();miniHud('9,850','18/24');
+ boat(285,575,1.0);angler(270,400,.9);rod(380,412,820,235,90);
+ splash(855,625,1.2);fish(855,435,1.3,-1,FISH[0][1],FISH[0][2]);
+ fish(150,610,.4,1,FISH[2][1],FISH[2][2]);
+ giantOnFish(855,430,'42.6 KG','+9,850 COINS');
+ intentTag(1010,205,'SURGE','DIVE');
+ popup('+9,850','LEGENDARY CATCH!',520,275);
+ lineToMouth(820,235,595,444);
+ planStrip('42.6 KG × 231 = BANK +9,850 · TENSION 72% · SNAP = LOSE 0');
+ tension=72;tensionStrip();footerCounts();
 }
 function scene2(){
  bg();hud();
@@ -166,13 +205,15 @@ function scene2(){
  popup('PICK 1','DRAFT!',640,215);
 }
 function scene3(){
- bg();hud();
- boat(270,665,.95);angler(255,492,.85);rod(360,500,760,285,130);
- splash(830,705,1.45);fish(845,500,1.55,-1,'#7209b7','#10002b');
- panel(455,118,370,72,'rgba(16,0,43,.94)','#c77dff');txt('⚠ LEGEND 3/3 · 88.8 KG',640,164,27,'#e0aaff','center');
- popup('88.8 KG','BOSS FISH!',640,300);
- lineToMouth(760,285,532,512);
- tension=91;baitBar();tensionBar();
+ bg();ruleBanner();miniHud('9,850','21/24');
+ boat(270,585,.95);angler(255,415,.85);rod(360,425,780,240,125);
+ splash(850,630,1.4);fish(850,440,1.5,-1,'#7209b7','#10002b');
+ giantOnFish(850,435,'88.8 KG','+48,250 COINS');
+ intentTag(1010,205,'SNAP','DIVE');
+ popup('88.8 KG','⚠ LEGEND 3/3 BOSS!',500,300);
+ lineToMouth(780,240,548,452);
+ planStrip('88.8 KG × 543 = BANK +48,250 · TENSION 91% · SNAP = LOSE 0');
+ tension=91;tensionStrip();footerCounts();
 }
 function scene4(){
  bg();hud();
